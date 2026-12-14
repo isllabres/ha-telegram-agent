@@ -1,0 +1,71 @@
+configuration:
+  telegram_token:
+    name: Telegram bot token
+    description: Token que te da @BotFather al crear el bot.
+  allowed_user_ids:
+    name: Allowed Telegram user IDs
+    description: IDs numéricos separados por comas. Solo ellos pueden hablar con el bot. Si lo dejas vacío, escribe al bot y copia tu id del Log.
+  llm_backend:
+    name: LLM backend
+    description: "claude = Claude Agent SDK (suscripción o API key de Anthropic). openai = cualquier API compatible con OpenAI (Gemini, OpenCode, OpenRouter, Ollama…)."
+  model:
+    name: Model
+    description: "Con claude: claude-sonnet-5-5 (recomendado) o claude-haiku-5-5 (más rápido). Con openai: el id del modelo del proveedor."
+  claude_oauth_token:
+    name: Claude subscription token
+    description: "Resultado de `claude setup-token` (empieza por sk-ant-oat01-). Consume de los límites de tu plan de Claude."
+  anthropic_api_key:
+    name: Anthropic API key
+    description: Alternativa al token de suscripción (pago por uso). Si se rellena, tiene prioridad.
+  anthropic_base_url:
+    name: Anthropic-compatible base URL (avanzado)
+    description: "Solo con anthropic_api_key. Vacío = Anthropic. Ej.: https://opencode.ai/inference/anthropic con tu clave de OpenCode."
+  openai_base_url:
+    name: OpenAI-compatible base URL
+    description: "Solo con llm_backend=openai. OpenRouter: https://openrouter.ai/api/v1 · Gemini: https://generativelanguage.googleapis.com/v1beta/openai"
+  openai_api_key:
+    name: OpenAI-compatible API key
+    description: Solo con llm_backend=openai.
+  ha_token:
+    name: Home Assistant long-lived token (opcional)
+    description: Déjalo vacío para usar el acceso interno de la app. Rellénalo solo si al crear automatizaciones aparece 401/403.
+  confirm_domains:
+    name: Domains that require confirmation
+    description: Dominios cuyas acciones piden ✅ en Telegram antes de ejecutarse.
+  blocked_domains:
+    name: Blocked domains
+    description: Dominios que el agente nunca puede ejecutar.
+  confirm_config_changes:
+    name: Confirm automation/script changes
+    description: Muestra el YAML y pide ✅ antes de crear, modificar o borrar automatizaciones y scripts.
+  allow_camera_snapshots:
+    name: Allow camera snapshots
+    description: Permite enviar fotos de cámaras por Telegram (salen de tu red hacia los servidores de Telegram).
+  session_idle_minutes:
+    name: Conversation idle timeout (minutes)
+    description: Tras este tiempo sin mensajes, la siguiente conversación empieza de cero.
+  stt_backend:
+    name: Voice notes engine
+    description: "auto = API si hay stt_api_key; si no, el motor de voz de Home Assistant. off = desactivado."
+  stt_api_key:
+    name: Speech-to-text API key
+    description: Clave de un servicio compatible con OpenAI /audio/transcriptions. Groq (console.groq.com) tiene nivel gratuito.
+  stt_api_base_url:
+    name: Speech-to-text API base URL
+    description: "Groq: https://api.groq.com/openai/v1 · OpenAI: https://api.openai.com/v1"
+  stt_model:
+    name: Speech-to-text model
+    description: "Groq: whisper-large-v3-turbo · OpenAI: gpt-4o-mini-transcribe"
+  stt_entity:
+    name: Home Assistant STT entity (opcional)
+    description: "Ej.: stt.home_assistant_cloud. Vacío = la primera disponible (se ignora Speech-to-Phrase)."
+  stt_language:
+    name: Voice notes language
+    description: "es, es-ES…"
+  max_voice_seconds:
+    name: Max voice note length (s)
+  audio_input:
+    name: Voice notes handling
+    description: "auto = audio directo al modelo si es Gemini; si no, transcripción. native = siempre directo (modelo multimodal). transcribe = siempre transcribir antes."
+  log_level:
+    name: Log level

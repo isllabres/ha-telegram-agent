@@ -1,0 +1,8 @@
+services:
+  ha-telegram-agent:
+    build: ../telegram_agent
+    container_name: ha-telegram-agent
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HA_AGENT_OPTIONS: /nonexistent  # usa solo variables de entorno
