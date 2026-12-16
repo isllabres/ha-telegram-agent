@@ -1,5 +1,5 @@
 name: Telegram Agent
-version: "0.5.1"
+version: "0.5.2"
 slug: telegram_agent
 description: Agente de IA en Telegram que controla, consulta y crea automatizaciones en Home Assistant
 url: https://github.com/isllabres/ha-telegram-agent

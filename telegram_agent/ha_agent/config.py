@@ -141,10 +141,10 @@ class Config:
         # Token de suscripción pegado en el campo de API key: se usaría como x-api-key y fallaría.
         if cfg.anthropic_api_key.startswith("sk-ant-oat") and not cfg.claude_oauth_token:
             cfg.claude_oauth_token, cfg.anthropic_api_key = cfg.anthropic_api_key, ""
-        cfg.validate()
+        cfg.validate(from_app=OPTIONS_PATH.exists())
         return cfg
 
-    def validate(self) -> None:
+    def validate(self, from_app: bool = False) -> None:
         errors = []
         if not self.telegram_token:
             errors.append("Falta telegram_token (créalo con @BotFather).")
@@ -159,4 +159,11 @@ class Config:
         if self.claude_oauth_token and not self.claude_oauth_token.startswith("sk-ant-oat"):
             errors.append("claude_oauth_token no parece un token de `claude setup-token` (debe empezar por sk-ant-oat01-).")
         if errors:
-            raise SystemExit("Configuración incompleta:\n- " + "\n- ".join(errors))
+            msg = "Configuración incompleta:\n- " + "\n- ".join(errors)
+            if from_app and not self.telegram_token:
+                msg += (
+                    f"\nEstos campos llegan vacíos en {OPTIONS_PATH}: Home Assistant no tiene guardada tu configuración."
+                    "\nSi ya los rellenaste, no se guardaron (p. ej. «Missing option» al guardar en una versión anterior,"
+                    " o la app se reinstaló): en la pestaña Configuración vuelve a pegarlos, pulsa «Guardar» y reinicia la app."
+                )
+            raise SystemExit(msg)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+
+- Si la app arranca sin `telegram_token` (la configuración no está guardada en Home Assistant), el log lo explica
+  y dice cómo arreglarlo: volver a pegar los tokens, pulsar «Guardar» y reiniciar.
+
 ## 0.5.1
 
 - Las opciones añadidas después de 0.1 pasan a ser opcionales: actualizar desde una versión antigua ya no da «Missing option» al guardar.
