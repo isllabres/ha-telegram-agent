@@ -83,7 +83,18 @@ Con una sola clave de OpenRouter eliges el modelo que quieras y cambias cuando q
    - `openai_base_url`: `https://openrouter.ai/api/v1`
    - `openai_api_key`: tu clave de OpenRouter
    - `model`: el id del modelo tal como aparece en OpenRouter, p. ej. `mistralai/voxtral-small-24b-2507`
-   - `audio_input`: `auto`
+   - `audio_input`: `auto` (ya es el valor por defecto)
+
+   En modo YAML (⋮ → Edit in YAML) basta con esto; lo que no pongas toma su valor por defecto:
+
+   ```yaml
+   telegram_token: "123456:ABC…"
+   allowed_user_ids: "123456789"
+   llm_backend: openai
+   openai_base_url: https://openrouter.ai/api/v1
+   openai_api_key: "sk-or-…"
+   model: mistralai/voxtral-small-24b-2507
+   ```
 3. **Save** y **Restart**, y mira el **Log**:
    - `Modelos de OpenRouter con audio + herramientas, de más barato a más caro: …` — catálogo en vivo
      de modelos que oyen y saben usar herramientas, con su precio por millón de tokens.

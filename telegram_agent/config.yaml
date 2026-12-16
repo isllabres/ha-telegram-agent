@@ -36,20 +36,20 @@ options:
   log_level: info
 schema:
   telegram_token: password
-  allowed_user_ids: str
-  llm_backend: list(claude|openai)
-  model: str
-  claude_oauth_token: password
-  anthropic_api_key: password
+  allowed_user_ids: str?
+  llm_backend: list(claude|openai)?
+  model: str?
+  claude_oauth_token: password?
+  anthropic_api_key: password?
   anthropic_base_url: str?
-  openai_base_url: str
-  openai_api_key: password
-  ha_token: password
-  confirm_domains: str
-  blocked_domains: str
-  confirm_config_changes: bool
-  allow_camera_snapshots: bool
-  session_idle_minutes: int(5,240)
+  openai_base_url: str?
+  openai_api_key: password?
+  ha_token: password?
+  confirm_domains: str?
+  blocked_domains: str?
+  confirm_config_changes: bool?
+  allow_camera_snapshots: bool?
+  session_idle_minutes: int(5,240)?
   stt_backend: list(auto|api|home_assistant|off)?
   stt_api_key: password?
   stt_api_base_url: str?
@@ -58,4 +58,4 @@ schema:
   stt_language: str?
   max_voice_seconds: int(10,600)?
   audio_input: list(auto|native|transcribe)?
-  log_level: list(debug|info|warning|error)
+  log_level: list(debug|info|warning|error)?

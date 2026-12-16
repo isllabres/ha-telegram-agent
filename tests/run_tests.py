@@ -68,6 +68,56 @@ def make_cfg(ha_port: int, **over) -> Config:
     return Config(**base)
 
 
+def test_config_options(tmp: Path) -> None:
+    """Al guardar, el Supervisor valida solo las opciones enviadas (sin rellenar los valores por defecto):
+    toda opción que falte y no termine en «?» da «Missing option»."""
+    import yaml
+
+    import ha_agent.config as config_mod
+
+    print("Opciones de la app (config.yaml y /data/options.json):")
+    app = yaml.safe_load((ROOT / "telegram_agent" / "config.yaml").read_text(encoding="utf-8"))
+    schema, defaults = app["schema"], app["options"]
+    check(set(schema) == set(defaults), "cada opción del esquema tiene valor por defecto", set(schema) ^ set(defaults))
+    minimal = {
+        "telegram_token": "123:abc", "allowed_user_ids": "6562870503", "llm_backend": "openai",
+        "openai_base_url": "https://openrouter.ai/api/v1", "openai_api_key": "sk-or-v1-x",
+        "model": "mistralai/voxtral-small-24b-2507",
+    }
+    missing = [k for k, typ in schema.items() if k not in minimal and not str(typ).endswith("?")]
+    check(not missing, "guardar solo los 6 campos de OpenRouter no da «Missing option»", missing)
+
+    saved_env = {k: os.environ.get(k) for k in ("SUPERVISOR_TOKEN", "TELEGRAM_TOKEN", "LLM_BACKEND", "HA_TOKEN")}
+    saved_path = config_mod.OPTIONS_PATH
+    try:
+        for k in saved_env:
+            os.environ.pop(k, None)
+        os.environ["SUPERVISOR_TOKEN"] = "supervisor-token"
+        config_mod.OPTIONS_PATH = tmp / "options.json"
+
+        config_mod.OPTIONS_PATH.write_text(json.dumps(minimal), encoding="utf-8")
+        cfg = Config.load()
+        check(cfg.llm_backend == "openai" and cfg.model == minimal["model"] and cfg.allowed_user_ids == {6562870503}
+              and cfg.confirm_domains and cfg.session_idle_minutes == 30 and cfg.ha_auth_mode == "supervisor",
+              "con solo esos 6 campos, el resto toma su valor por defecto", cfg)
+
+        config_mod.OPTIONS_PATH.write_text(json.dumps(defaults), encoding="utf-8")
+        try:
+            Config.load()
+            msg = ""
+        except SystemExit as exc:
+            msg = str(exc)
+        check("Falta telegram_token" in msg and "Guardar" in msg,
+              "sin configuración guardada, el error explica que hay que guardar y reiniciar", msg)
+    finally:
+        config_mod.OPTIONS_PATH = saved_path
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 async def test_tools(fha: FakeHA, ha: HAClient, cfg: Config) -> None:
     print("Herramientas:")
     reg = ToolRegistry(ha, cfg)
@@ -619,6 +669,10 @@ async def test_claude_backend(fha: FakeHA, ha: HAClient, cfg: Config) -> None:
 
 
 async def main() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        test_config_options(Path(tmp))
     fha = FakeHA()
     runner, port = await serve(fha.app())
     cfg = make_cfg(port)

@@ -2,6 +2,8 @@
 
 ## 0.5.2
 
+- Todas las opciones salvo `telegram_token` son opcionales: se puede guardar en modo YAML solo con los campos
+  que uses (p. ej. los 6 de OpenRouter) sin «Missing option»; el resto toma su valor por defecto.
 - Si la app arranca sin `telegram_token` (la configuración no está guardada en Home Assistant), el log lo explica
   y dice cómo arreglarlo: volver a pegar los tokens, pulsar «Guardar» y reiniciar.
 
