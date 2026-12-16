@@ -68,6 +68,56 @@ def make_cfg(ha_port: int, **over) -> Config:
     return Config(**base)
 
 
+def test_config_options(tmp: Path) -> None:
+    """Al guardar, el Supervisor valida solo las opciones enviadas (sin rellenar los valores por defecto):
+    toda opción que falte y no termine en «?» da «Missing option»."""
+    import yaml
+
+    import ha_agent.config as config_mod
+
+    print("Opciones de la app (config.yaml y /data/options.json):")
+    app = yaml.safe_load((ROOT / "telegram_agent" / "config.yaml").read_text(encoding="utf-8"))
+    schema, defaults = app["schema"], app["options"]
+    check(set(schema) == set(defaults), "cada opción del esquema tiene valor por defecto", set(schema) ^ set(defaults))
+    minimal = {
+        "telegram_token": "123:abc", "allowed_user_ids": "6562870503", "llm_backend": "openai",
+        "openai_base_url": "https://openrouter.ai/api/v1", "openai_api_key": "sk-or-v1-x",
+        "model": "mistralai/voxtral-small-24b-2507",
+    }
+    missing = [k for k, typ in schema.items() if k not in minimal and not str(typ).endswith("?")]
+    check(not missing, "guardar solo los 6 campos de OpenRouter no da «Missing option»", missing)
+
+    saved_env = {k: os.environ.get(k) for k in ("SUPERVISOR_TOKEN", "TELEGRAM_TOKEN", "LLM_BACKEND", "HA_TOKEN")}
+    saved_path = config_mod.OPTIONS_PATH
+    try:
+        for k in saved_env:
+            os.environ.pop(k, None)
+        os.environ["SUPERVISOR_TOKEN"] = "supervisor-token"
+        config_mod.OPTIONS_PATH = tmp / "options.json"
+
+        config_mod.OPTIONS_PATH.write_text(json.dumps(minimal), encoding="utf-8")
+        cfg = Config.load()
+        check(cfg.llm_backend == "openai" and cfg.model == minimal["model"] and cfg.allowed_user_ids == {6562870503}
+              and cfg.confirm_domains and cfg.session_idle_minutes == 30 and cfg.ha_auth_mode == "supervisor",
+              "con solo esos 6 campos, el resto toma su valor por defecto", cfg)
+
+        config_mod.OPTIONS_PATH.write_text(json.dumps(defaults), encoding="utf-8")
+        try:
+            Config.load()
+            msg = ""
+        except SystemExit as exc:
+            msg = str(exc)
+        check("Falta telegram_token" in msg and "Guardar" in msg,
+              "sin configuración guardada, el error explica que hay que guardar y reiniciar", msg)
+    finally:
+        config_mod.OPTIONS_PATH = saved_path
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 async def test_tools(fha: FakeHA, ha: HAClient, cfg: Config) -> None:
     print("Herramientas:")
     reg = ToolRegistry(ha, cfg)
@@ -398,7 +448,7 @@ async def test_stt(fha: FakeHA, ha: HAClient, cfg: Config) -> None:
 
 
 async def test_gemini(fha: FakeHA, ha: HAClient, cfg: Config) -> None:
-    print("Gemini (audio nativo, esquemas, thought signatures, automatizaciones):")
+    print("Gemini (notas de voz transcritas por el modelo, esquemas, thought signatures, automatizaciones):")
     import base64
     import dataclasses
 
@@ -429,7 +479,7 @@ async def test_gemini(fha: FakeHA, ha: HAClient, cfg: Config) -> None:
         gcfg = dataclasses.replace(cfg, llm_backend="openai", model="gemini-test-flash", openai_api_key="AIza-test",
                                    openai_base_url=f"http://127.0.0.1:{port}/v1beta/openai")
         backend = OpenAIBackend(gcfg, ha, ToolRegistry(ha, gcfg))
-        check(backend.supports_audio, "auto detecta Gemini → notas de voz nativas")
+        check(backend.supports_audio, "auto detecta Gemini → el modelo transcribe las notas de voz")
 
         import logging as _logging
         records: list[str] = []
@@ -447,21 +497,21 @@ async def test_gemini(fha: FakeHA, ha: HAClient, cfg: Config) -> None:
         fha.states["light.cocina"]["state"] = "off"
         wav = to_wav16k(make_ogg_opus(1.5))
         ctx = FakeCtx()
-        answer = await backend.ask(ctx, "[lunes 14/12/2026 09:30] [nota de voz adjunta]", audio=wav)
-        first = fake.requests[0]["messages"][-1]["content"]
-        audio_part = next(p for p in first if p["type"] == "input_audio")
+        heard = await backend.transcribe_audio(wav)
+        stt_req = fake.requests[0]
+        audio_part = next(p for p in stt_req["messages"][-1]["content"] if p["type"] == "input_audio")
         check(base64.b64decode(audio_part["input_audio"]["data"])[:4] == b"RIFF" and audio_part["input_audio"]["format"] == "wav",
               "el audio va como input_audio WAV en base64")
-        second = fake.requests[1]["messages"]
+        check("tools" not in stt_req and all(m["role"] != "system" for m in stt_req["messages"]),
+              "la transcripción va sin herramientas ni prompt de sistema", stt_req.keys())
+        check(heard == "Enciende la luz de la cocina.", "el modelo transcribe (sin comillas)", heard)
+        answer = await backend.ask(ctx, f"[lunes 14/12/2026 09:30] [audio] {heard}")
+        second = fake.requests[2]["messages"]
         assistant = next(m for m in second if m["role"] == "assistant")
         check(assistant["tool_calls"][0]["extra_content"]["google"]["thought_signature"] == "sig-a1",
               "devuelve la thought signature de Gemini en el paso siguiente")
-        check(answer.startswith("🎙️") and fha.states["light.cocina"]["state"] == "on", "actúa a partir del audio", answer)
-
-        await backend.ask(ctx, "y apágala")
-        hist = fake.requests[2]["messages"]
-        check(hist[1]["content"].endswith("enciende la luz de la cocina") and isinstance(hist[1]["content"], str),
-              "el historial guarda la transcripción, no el audio", hist[1])
+        check("encendida" in answer and fha.states["light.cocina"]["state"] == "on",
+              "actúa a partir de la transcripción", answer)
 
         before = set(fha.automations)
         ctx.confirmations.clear()
@@ -476,23 +526,46 @@ async def test_gemini(fha: FakeHA, ha: HAClient, cfg: Config) -> None:
         await runner.cleanup()
 
     got: list = []
+    replies: list[str] = []
 
     class AudioBackend:
         supports_audio = True
 
-        async def ask(self, ctx, text, audio=None):
-            got.append((text, audio[:4] if audio else None))
-            return "🎙️ «hola»\nHola."
+        async def transcribe_audio(self, wav):
+            got.append(("stt", wav[:4]))
+            return "apaga la cafetera del salón"
+
+        async def ask(self, ctx, text):
+            got.append(("ask", text))
+            return "Cafetera apagada."
 
     class StubBot:
         async def send_message(self, chat_id, text, **kw):
+            replies.append(text)
+
+        async def send_chat_action(self, *a, **k):
             pass
 
+    ogg = make_ogg_opus(1.0)
+
+    async def reply_text(text, **kw):
+        replies.append(text)
+
+    async def get_file():
+        async def download_as_bytearray():
+            return bytearray(ogg)
+        return SimpleNamespace(download_as_bytearray=download_as_bytearray)
+
+    voice = SimpleNamespace(duration=1, get_file=get_file)
+    message = SimpleNamespace(voice=voice, audio=None, video_note=None, chat_id=111, reply_text=reply_text)
+    update = SimpleNamespace(effective_user=SimpleNamespace(id=111, username="u"),
+                             effective_chat=SimpleNamespace(id=111, type="private"), effective_message=message)
     bot = TelegramAgentBot(cfg, ha, AudioBackend())  # type: ignore[arg-type]
     bot.application = SimpleNamespace(bot=StubBot())  # type: ignore[assignment]
-    await bot.run_agent(111, "[nota de voz adjunta]", audio=b"RIFFxxxx")
-    check(got and got[-1][0].endswith("[nota de voz adjunta]") and got[-1][1] == b"RIFF",
-          "Telegram pasa el audio al backend cuando es nativo")
+    await bot.on_audio(update, None)  # type: ignore[arg-type]
+    check(got[0] == ("stt", b"RIFF") and got[1][0] == "ask" and got[1][1].endswith("[audio] apaga la cafetera del salón")
+          and replies[:2] == ["🎙️ «apaga la cafetera del salón»", "Cafetera apagada."],
+          "nota de voz: el modelo transcribe, se muestra «🎙️ …» y el agente actúa con el texto", (got, replies))
 
 
 async def test_openrouter(fha: FakeHA, ha: HAClient, cfg: Config) -> None:
@@ -523,11 +596,14 @@ async def test_openrouter(fha: FakeHA, ha: HAClient, cfg: Config) -> None:
         check(listing.index("voxtral") < listing.index("qwen3.8-omni") and "text-only" not in listing
               and "audio-no-tools" not in listing, "lista los modelos con audio + herramientas por precio", listing)
 
-        answer = await voxtral.ask(FakeCtx(), "[nota de voz adjunta]", audio=to_wav16k(make_ogg_opus(1.0)))
+        heard = await voxtral.transcribe_audio(to_wav16k(make_ogg_opus(1.0)))
+        body, _ = fake.chat_requests[-1]
+        check(heard == "¿Qué temperatura hace en el salón?" and "tools" not in body and "provider" not in body,
+              "Voxtral transcribe la nota de voz en una petición sin herramientas", (heard, body.keys()))
+        await voxtral.ask(FakeCtx(), f"[audio] {heard}")
         body, headers = fake.chat_requests[-1]
         check(body["provider"] == {"require_parameters": True} and headers.get("X-Title") == "HA Telegram Agent",
               "pide proveedores con tool calling y se identifica", body.get("provider"))
-        check(answer.startswith("🎙️"), "audio nativo vía OpenRouter", answer)
 
         text_only = OpenAIBackend(dataclasses.replace(base, model="cheap/text-only"), ha, ToolRegistry(ha, base))
         await text_only.self_check()
@@ -619,6 +695,10 @@ async def test_claude_backend(fha: FakeHA, ha: HAClient, cfg: Config) -> None:
 
 
 async def main() -> None:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        test_config_options(Path(tmp))
     fha = FakeHA()
     runner, port = await serve(fha.app())
     cfg = make_cfg(port)

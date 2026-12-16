@@ -1,8 +1,9 @@
 """Backend para cualquier API compatible con OpenAI Chat Completions
 (Gemini, OpenCode Zen/Go, OpenRouter, Ollama, LM Studio, OpenAI…).
 
-Con modelos multimodales (Gemini) acepta notas de voz de forma nativa: el audio va
-como parte `input_audio` del mensaje, sin transcripción previa.
+Con modelos que oyen (Gemini, Voxtral…) las notas de voz las transcribe el propio modelo
+en una petición aparte, solo con el audio (sin herramientas ni prompt de sistema, que algunos
+modelos ignoran o no admiten junto al audio); después el texto sigue el camino normal.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ import base64
 import copy
 import json
 import logging
-import re
 import time
 from dataclasses import dataclass, field
 
@@ -30,7 +30,7 @@ MAX_HISTORY_MESSAGES = 20
 # Campos del mensaje del asistente que se devuelven tal cual en el siguiente paso.
 # extra_content lleva las «thought signatures» de Gemini 3, obligatorias en llamadas encadenadas.
 _ASSISTANT_KEYS = ("role", "content", "tool_calls", "extra_content", "name")
-_TRANSCRIPT_RE = re.compile(r"^\s*🎙️\s*[«\"“]?(.*?)[»\"”]?\s*$")
+_QUOTES = "«»\"“”'‘’"
 
 
 def is_gemini(cfg: Config) -> bool:
@@ -152,13 +152,17 @@ class OpenAIBackend:
                 log.info("Modelos de OpenRouter con audio + herramientas, de más barato a más caro ($/M entrada+salida): %s",
                          ", ".join(f"{m['id']} ({_price_per_m(m):.2f})" for m in capable[:8]))
         log.info("Modelo %s disponible. Notas de voz %s.", self.cfg.model,
-                 "nativas (audio directo al modelo)" if self.supports_audio else "por transcripción")
+                 "las transcribe el propio modelo" if self.supports_audio else "por transcripción")
 
-    async def _chat(self, messages: list[dict]) -> dict:
-        body = {"model": self.cfg.model, "messages": messages, "tools": self.tools, "tool_choice": "auto"}
-        if is_openrouter(self.cfg):
-            # Solo proveedores que admitan todo lo que pedimos (herramientas incluidas).
-            body["provider"] = {"require_parameters": True}
+    async def _chat(self, messages: list[dict], tools: bool = True) -> dict:
+        body: dict = {"model": self.cfg.model, "messages": messages}
+        if tools:
+            body.update(tools=self.tools, tool_choice="auto")
+            if is_openrouter(self.cfg):
+                # Solo proveedores que admitan todo lo que pedimos (herramientas incluidas).
+                body["provider"] = {"require_parameters": True}
+        else:
+            body["temperature"] = 0
         async with self._http().post(
             f"{self.cfg.openai_base_url}/chat/completions",
             json=body,
@@ -170,19 +174,31 @@ class OpenAIBackend:
                 raise BackendError(f"El proveedor LLM respondió {resp.status}: {text[:400]}")
             return json.loads(text)
 
-    async def ask(self, ctx: ChatContext, text: str, audio: bytes | None = None) -> str:
+    async def transcribe_audio(self, wav: bytes) -> str:
+        """Transcripción literal de una nota de voz con el propio modelo (petición aparte, solo audio)."""
+        areas = await self.ha.area_names()
+        instruction = (
+            f"Transcribe literalmente esta nota de voz (idioma: {self.cfg.stt_language}). Son órdenes o preguntas "
+            "para el sistema domótico de una casa"
+            + (f"; estancias: {', '.join(areas)}" if areas else "")
+            + ". Responde solo con la transcripción, sin comillas, traducciones ni comentarios."
+        )
+        data = await self._chat([{"role": "user", "content": [
+            {"type": "text", "text": instruction},
+            {"type": "input_audio", "input_audio": {"data": base64.b64encode(wav).decode(), "format": "wav"}},
+        ]}], tools=False)
+        try:
+            text = data["choices"][0]["message"].get("content") or ""
+        except (KeyError, IndexError) as exc:
+            raise BackendError(f"Respuesta inesperada del proveedor: {str(data)[:300]}") from exc
+        return " ".join(str(text).split()).strip(_QUOTES + " ")
+
+    async def ask(self, ctx: ChatContext, text: str) -> str:
         conv = self.convs.get(ctx.chat_id)
         if conv is None or time.monotonic() - conv.last_used > self.cfg.session_idle_minutes * 60:
             conv = self.convs[ctx.chat_id] = _Conversation(system=await build_system_prompt(self.ha, self.cfg))
         conv.last_used = time.monotonic()
-        if audio is not None:
-            user_content: str | list = [
-                {"type": "text", "text": text},
-                {"type": "input_audio", "input_audio": {"data": base64.b64encode(audio).decode(), "format": "wav"}},
-            ]
-        else:
-            user_content = text
-        messages = [{"role": "system", "content": conv.system}, *conv.history, {"role": "user", "content": user_content}]
+        messages = [{"role": "system", "content": conv.system}, *conv.history, {"role": "user", "content": text}]
 
         answer = ""
         for _ in range(MAX_STEPS):
@@ -211,14 +227,7 @@ class OpenAIBackend:
             answer = "He llegado al límite de pasos sin terminar. ¿Lo intento de otra forma?"
 
         answer = answer or "(sin respuesta)"
-        # El audio no se guarda en el historial: solo lo que el modelo dijo haber entendido.
-        remembered = text
-        if audio is not None:
-            first = answer.splitlines()[0] if answer else ""
-            match = _TRANSCRIPT_RE.match(first)
-            heard = match.group(1).strip() if match and first.lstrip().startswith("🎙") else ""
-            remembered = f"{text} {heard or '(contenido del audio no transcrito)'}"
-        conv.history += [{"role": "user", "content": remembered}, {"role": "assistant", "content": answer}]
+        conv.history += [{"role": "user", "content": text}, {"role": "assistant", "content": answer}]
         conv.history = conv.history[-MAX_HISTORY_MESSAGES:]
         return answer
 
