@@ -188,11 +188,11 @@ class TelegramAgentBot:
         try:
             data = bytes(await (await media.get_file()).download_as_bytearray())
             filename = getattr(media, "file_name", None) or ("video.mp4" if msg.video_note else "voice.ogg")
-            if getattr(self.backend, "supports_audio", False):  # modelo multimodal: el audio va directo
+            if getattr(self.backend, "supports_audio", False):  # el modelo oye: él mismo transcribe
                 wav = await asyncio.to_thread(to_wav16k, data)
-                await self.run_agent(msg.chat_id, "[nota de voz adjunta]", notify_busy=msg.reply_text, audio=wav)
-                return
-            text = await self.transcribe(data, filename)
+                text = await self.backend.transcribe_audio(wav)  # type: ignore[attr-defined]
+            else:
+                text = await self.transcribe(data, filename)
         except STTError as exc:
             await msg.reply_text(f"⚠️ {exc}")
             return
@@ -209,7 +209,7 @@ class TelegramAgentBot:
     async def transcribe(self, data: bytes, filename: str) -> str:
         return await self.transcriber.transcribe(data, filename)
 
-    async def run_agent(self, chat_id: int, text: str, notify_busy=None, audio: bytes | None = None) -> None:
+    async def run_agent(self, chat_id: int, text: str, notify_busy=None) -> None:
         lock = self.locks[chat_id]
         if lock.locked() and notify_busy:
             await notify_busy("⏳ Termino lo anterior y voy con esto.")
@@ -218,10 +218,7 @@ class TelegramAgentBot:
             typing = asyncio.create_task(self._typing(ctx))
             try:
                 tz = (await self.ha.get_config()).get("time_zone", "UTC")
-                if audio is not None:
-                    answer = await self.backend.ask(ctx, f"{stamp(tz)} {text}", audio=audio)  # type: ignore[call-arg]
-                else:
-                    answer = await self.backend.ask(ctx, f"{stamp(tz)} {text}")
+                answer = await self.backend.ask(ctx, f"{stamp(tz)} {text}")
             except Exception as exc:  # noqa: BLE001
                 log.exception("Error procesando mensaje")
                 answer = f"⚠️ Error: {exc}"
@@ -292,7 +289,7 @@ class TelegramAgentBot:
         self.ha.on_event(self.cfg.notify_event, self.on_ha_notify)
         await self.voice.setup()
         if getattr(self.backend, "supports_audio", False):
-            log.info("Notas de voz: nativas, el audio va directo a %s", self.cfg.model)
+            log.info("Notas de voz: las transcribe el propio modelo (%s) y luego responde con el texto", self.cfg.model)
         else:
             log.info("Notas de voz: %s", await self.transcriber.resolve())
         # Si la casa arranca sin internet, reintenta en vez de morir.

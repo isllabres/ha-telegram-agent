@@ -98,8 +98,8 @@ Con una sola clave de OpenRouter eliges el modelo que quieras y cambias cuando q
 3. **Save** y **Restart**, y mira el **Log**:
    - `Modelos de OpenRouter con audio + herramientas, de más barato a más caro: …` — catálogo en vivo
      de modelos que oyen y saben usar herramientas, con su precio por millón de tokens.
-   - `Modelo … disponible. Notas de voz nativas` (el modelo oye) o `por transcripción` (no oye: la app
-     transcribe con Whisper vía OpenRouter con tu misma clave, sin Groq).
+   - `Modelo … disponible. Notas de voz las transcribe el propio modelo` (el modelo oye) o `por transcripción`
+     (no oye: la app transcribe con Whisper vía OpenRouter con tu misma clave, sin Groq).
    - Si el modelo no admite herramientas, el log lo marca como error: podría charlar pero no controlar la casa.
 
 Para que el agente funcione, el modelo **tiene** que admitir herramientas (tool calling). Los modelos
@@ -108,10 +108,10 @@ pequeños suelen fallar más al crear automatizaciones: si ves YAML incorrecto, 
 Privacidad: OpenRouter reparte las peticiones entre proveedores con políticas distintas. En la
 configuración de privacidad de tu cuenta de OpenRouter puedes excluir a los que entrenan con tus datos.
 
-## Usar Gemini (notas de voz nativas)
+## Usar Gemini (oye las notas de voz)
 
-Gemini entiende audio directamente: la nota de voz va al modelo tal cual y responde empezando por
-«🎙️ lo que ha entendido». No hace falta Groq.
+Gemini entiende audio: la nota de voz va al modelo, que la transcribe; la app te enseña «🎙️ lo que ha
+entendido» y después el agente responde y actúa con ese texto. No hace falta Groq.
 
 1. Crea una API key en Google AI Studio (https://aistudio.google.com → Get API key).
 2. En **Configuration**:
@@ -120,7 +120,7 @@ Gemini entiende audio directamente: la nota de voz va al modelo tal cual y respo
    - `openai_api_key`: tu clave de Gemini
    - `model`: el Flash actual (p. ej. `gemini-3.8-flash`). Si no existe, el **Log** lo dice y lista los disponibles.
    - `audio_input`: `auto`
-3. **Save** y **Restart**. En el Log: `Modelo … disponible. Notas de voz nativas`.
+3. **Save** y **Restart**. En el Log: `Modelo … disponible. Notas de voz las transcribe el propio modelo`.
 
 Privacidad: en el nivel gratuito de Gemini, Google puede usar lo que envías para mejorar sus productos;
 con facturación activada (nivel de pago), no. Para volver a Claude: `llm_backend: claude` y

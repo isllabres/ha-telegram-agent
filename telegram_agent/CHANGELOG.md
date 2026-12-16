@@ -2,6 +2,9 @@
 
 ## 0.5.2
 
+- Notas de voz con modelos que oyen (Voxtral, Gemini…): el modelo primero transcribe el audio en una petición
+  aparte y luego el agente actúa con el texto. Antes el audio iba junto a las herramientas y al prompt de sistema,
+  y Voxtral (que no admite prompt de sistema) respondía en inglés que no podía controlar nada.
 - Todas las opciones salvo `telegram_token` son opcionales: se puede guardar en modo YAML solo con los campos
   que uses (p. ej. los 6 de OpenRouter) sin «Missing option»; el resto toma su valor por defecto.
 - Si la app arranca sin `telegram_token` (la configuración no está guardada en Home Assistant), el log lo explica

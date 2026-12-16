@@ -66,6 +66,6 @@ configuration:
     name: Max voice note length (s)
   audio_input:
     name: Voice notes handling
-    description: "auto = audio directo al modelo si es Gemini; si no, transcripción. native = siempre directo (modelo multimodal). transcribe = siempre transcribir antes."
+    description: "auto = si el modelo oye (Gemini, Voxtral…), él mismo transcribe la nota de voz; si no, motor de transcripción. native = siempre el modelo. transcribe = siempre el motor de transcripción."
   log_level:
     name: Log level

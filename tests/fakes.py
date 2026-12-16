@@ -235,7 +235,7 @@ class FakeOpenRouter:
         body = await req.json()
         self.chat_requests.append((body, dict(req.headers)))
         audio = isinstance(body["messages"][-1]["content"], list)
-        text = "🎙️ «qué temperatura hace»\nEn el salón hay 21,5 °C." if audio else "Vale."
+        text = "«¿Qué temperatura hace en el salón?»" if audio else "Vale."
         return web.json_response({"choices": [{"message": {"role": "assistant", "content": text}}]})
 
     async def stt(self, req: web.Request) -> web.Response:
@@ -245,7 +245,7 @@ class FakeOpenRouter:
 
 
 class FakeGemini:
-    """Endpoint OpenAI-compatible de Gemini: audio nativo + thought signatures en tool_calls."""
+    """Endpoint OpenAI-compatible de Gemini: transcribe audio + thought signatures en tool_calls."""
 
     def __init__(self) -> None:
         self.requests: list[dict] = []
@@ -270,11 +270,15 @@ class FakeGemini:
         tool_msgs = [m for m in msgs[msgs.index(last_user):] if m["role"] == "tool"]
         has_audio = isinstance(last_user["content"], list)
         if has_audio:
+            # Sin herramientas ni instrucciones de sistema solo sabe transcribir (como Voxtral).
+            text = "«Enciende la luz de la cocina.»" if "tools" not in body else "I don't have the tools for that."
+            msg = {"role": "assistant", "content": text}
+        elif "luz de la cocina" in str(last_user["content"]).lower():
             if not tool_msgs:
                 msg = {"role": "assistant", "content": None, "tool_calls": [
                     self._tool("call_service", {"domain": "light", "service": "turn_on", "entity_id": ["light.cocina"]}, "a1")]}
             else:
-                msg = {"role": "assistant", "content": "🎙️ «enciende la luz de la cocina»\nHecho, ya está encendida."}
+                msg = {"role": "assistant", "content": "Hecho, ya está encendida."}
         elif "crea" in str(last_user["content"]):
             if not tool_msgs:
                 yaml_conf = ("alias: Aviso puerta\ndescription: Prueba\ntriggers:\n  - trigger: state\n"
